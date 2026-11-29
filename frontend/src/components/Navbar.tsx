@@ -24,16 +24,19 @@ import { UserProfileMenu } from './auth/UserProfileMenu';
 
 export type ActiveTab = 'dashboard' | 'upload' | 'chicken-shooter' | 'magic-touch' | 'quiz-arena' | 'granny-forest' | 'flashcard';
 
+// Feature flag: Hide unused/experimental buttons (Doc Vault, Community, Admin DB)
+const SHOW_EXPERIMENTAL_FEATURES = false;
+
 interface NavbarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   onOpenApiKeyModal: () => void;
   onOpenAuthModal: () => void;
   onOpenLeaderboard: () => void;
-  onOpenDocuments: () => void;
-  onOpenCommunity: () => void;
+  onOpenDocuments?: () => void;
+  onOpenCommunity?: () => void;
   onOpenContact: () => void;
-  onOpenDbAdmin: () => void;
+  onOpenDbAdmin?: () => void;
   isMuted: boolean;
   onToggleSound: () => void;
   isDolphinActive: boolean;
@@ -201,40 +204,50 @@ export const Navbar: React.FC<NavbarProps> = ({
           
           {/* Desktop Modals Group (Hidden on Mobile/Tablet to Prevent Overflow) */}
           <div className="hidden lg:flex items-center gap-1 bg-[#161F30]/80 p-1 rounded-xl border border-gray-800">
-            <button
-              onClick={onOpenDocuments}
-              title="Uploaded Files & Custom Decks Vault"
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-gray-300 hover:text-cyan-400 hover:bg-gray-800/60 text-xs font-semibold transition min-h-[36px]"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="hidden xl:inline">Doc Vault</span>
-            </button>
+            {SHOW_EXPERIMENTAL_FEATURES && (
+              <>
+                {onOpenDocuments && (
+                  <button
+                    onClick={onOpenDocuments}
+                    title="Uploaded Files & Custom Decks Vault"
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-gray-300 hover:text-cyan-400 hover:bg-gray-800/60 text-xs font-semibold transition min-h-[36px]"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
+                    <span className="hidden xl:inline">Doc Vault</span>
+                  </button>
+                )}
 
-            <button
-              onClick={onOpenCommunity}
-              title="Global Community Chat & Friends"
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-gray-300 hover:text-purple-400 hover:bg-gray-800/60 text-xs font-semibold transition min-h-[36px]"
-            >
-              <Users className="w-3.5 h-3.5 text-purple-400" />
-              <span className="hidden xl:inline">Community</span>
-            </button>
+                {onOpenCommunity && (
+                  <button
+                    onClick={onOpenCommunity}
+                    title="Global Community Chat & Friends"
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-gray-300 hover:text-purple-400 hover:bg-gray-800/60 text-xs font-semibold transition min-h-[36px]"
+                  >
+                    <Users className="w-3.5 h-3.5 text-purple-400" />
+                    <span className="hidden xl:inline">Community</span>
+                  </button>
+                )}
 
-            <button
-              onClick={onOpenDbAdmin}
-              title="SQLite Database Web Admin"
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-amber-300 hover:text-amber-200 hover:bg-amber-950/40 text-xs font-bold transition min-h-[36px]"
-            >
-              <Database className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden xl:inline">Admin DB</span>
-            </button>
+                {onOpenDbAdmin && (
+                  <button
+                    onClick={onOpenDbAdmin}
+                    title="SQLite Database Web Admin"
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-amber-300 hover:text-amber-200 hover:bg-amber-950/40 text-xs font-bold transition min-h-[36px]"
+                  >
+                    <Database className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="hidden xl:inline">Admin DB</span>
+                  </button>
+                )}
+              </>
+            )}
 
             <button
               onClick={onOpenContact}
               title="Contact Support & Feedback"
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-gray-300 hover:text-pink-400 hover:bg-gray-800/60 text-xs font-semibold transition min-h-[36px]"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-gray-300 hover:text-pink-400 hover:bg-gray-800/60 text-xs font-semibold transition min-h-[36px]"
             >
               <Mail className="w-3.5 h-3.5 text-pink-400" />
-              <span className="hidden xl:inline">Contact</span>
+              <span>Contact</span>
             </button>
           </div>
 
@@ -431,39 +444,49 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
             <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 px-1">
-              Management & Vault
+              Support & Help
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => handleMobileModalOpen(onOpenDocuments)}
-                className="flex items-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-gray-800 text-gray-200 hover:text-cyan-400 text-xs font-semibold min-h-[44px]"
-              >
-                <FolderOpen className="w-4 h-4 text-cyan-400 shrink-0" />
-                <span>Doc Vault</span>
-              </button>
+            <div className={`grid ${SHOW_EXPERIMENTAL_FEATURES ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+              {SHOW_EXPERIMENTAL_FEATURES && (
+                <>
+                  {onOpenDocuments && (
+                    <button
+                      onClick={() => handleMobileModalOpen(onOpenDocuments)}
+                      className="flex items-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-gray-800 text-gray-200 hover:text-cyan-400 text-xs font-semibold min-h-[44px]"
+                    >
+                      <FolderOpen className="w-4 h-4 text-cyan-400 shrink-0" />
+                      <span>Doc Vault</span>
+                    </button>
+                  )}
 
-              <button
-                onClick={() => handleMobileModalOpen(onOpenCommunity)}
-                className="flex items-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-gray-800 text-gray-200 hover:text-purple-400 text-xs font-semibold min-h-[44px]"
-              >
-                <Users className="w-4 h-4 text-purple-400 shrink-0" />
-                <span>Community</span>
-              </button>
+                  {onOpenCommunity && (
+                    <button
+                      onClick={() => handleMobileModalOpen(onOpenCommunity)}
+                      className="flex items-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-gray-800 text-gray-200 hover:text-purple-400 text-xs font-semibold min-h-[44px]"
+                    >
+                      <Users className="w-4 h-4 text-purple-400 shrink-0" />
+                      <span>Community</span>
+                    </button>
+                  )}
 
-              <button
-                onClick={() => handleMobileModalOpen(onOpenDbAdmin)}
-                className="flex items-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-amber-500/30 text-amber-300 hover:text-amber-200 text-xs font-bold min-h-[44px]"
-              >
-                <Database className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>Admin SQLite</span>
-              </button>
+                  {onOpenDbAdmin && (
+                    <button
+                      onClick={() => handleMobileModalOpen(onOpenDbAdmin)}
+                      className="flex items-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-amber-500/30 text-amber-300 hover:text-amber-200 text-xs font-bold min-h-[44px]"
+                    >
+                      <Database className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Admin SQLite</span>
+                    </button>
+                  )}
+                </>
+              )}
 
               <button
                 onClick={() => handleMobileModalOpen(onOpenContact)}
-                className="flex items-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-gray-800 text-gray-200 hover:text-pink-400 text-xs font-semibold min-h-[44px]"
+                className="flex items-center justify-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-gray-800 text-gray-200 hover:text-pink-400 text-xs font-semibold min-h-[44px]"
               >
                 <Mail className="w-4 h-4 text-pink-400 shrink-0" />
-                <span>Contact</span>
+                <span>Contact Support & Feedback</span>
               </button>
             </div>
           </div>
