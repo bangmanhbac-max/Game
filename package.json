@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "cd frontend && npm run build",
+    "build": "node -e \"const fs=require('fs'),cp=require('child_process');if(!fs.existsSync('frontend/node_modules/.bin/tsc'))cp.execSync('npm install',{cwd:'frontend',stdio:'inherit'})\" && cd frontend && npm run build",
     "start": "cd frontend && npm run preview"
   }
 }
