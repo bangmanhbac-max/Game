@@ -36,7 +36,7 @@ def get_db_tables(db: Session = Depends(get_db)):
         })
 
     return {
-        "database_type": "SQLite 3",
+        "database_type": engine.dialect.name.upper(),
         "total_tables": len(tables_summary),
         "tables": tables_summary
     }

@@ -32,7 +32,7 @@ class PackageEntity(Base):
     """Bảng bộ bài học / tài liệu (Learning Package)"""
     __tablename__ = "learning_packages"
 
-    package_id = Column(String(64), primary_key=True)
+    package_id = Column(String(128), primary_key=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     title = Column(String(255), nullable=False)
     source_filename = Column(String(255), nullable=True)
@@ -46,19 +46,18 @@ class PackageEntity(Base):
     creator = relationship("UserEntity", back_populates="packages")
     vocabulary_items = relationship("VocabularyItemEntity", back_populates="package", cascade="all, delete-orphan", order_by="VocabularyItemEntity.order_index")
     quiz_items = relationship("QuizItemEntity", back_populates="package", cascade="all, delete-orphan", order_by="QuizItemEntity.order_index")
-    game_sessions = relationship("GameSessionEntity", back_populates="package")
 
 
 class VocabularyItemEntity(Base):
     """Bảng chi tiết các từ vựng thuộc về bài học"""
     __tablename__ = "vocabulary_items"
 
-    id = Column(String(64), primary_key=True)
-    package_id = Column(String(64), ForeignKey("learning_packages.package_id", ondelete="CASCADE"), nullable=False, index=True)
-    target_text = Column(String(100), nullable=False)  # VD: 你好
-    phonetic = Column(String(100), nullable=False)     # VD: nǐ hǎo
-    type_target = Column(String(100), nullable=False)  # VD: nihao (để gõ phím)
-    meaning = Column(String(255), nullable=False)      # VD: Xin chào
+    id = Column(String(192), primary_key=True)
+    package_id = Column(String(128), ForeignKey("learning_packages.package_id", ondelete="CASCADE"), nullable=False, index=True)
+    target_text = Column(String(255), nullable=False)  # VD: 你好
+    phonetic = Column(String(255), nullable=False)     # VD: nǐ hǎo
+    type_target = Column(String(255), nullable=False)  # VD: nihao (để gõ phím)
+    meaning = Column(Text, nullable=False)             # VD: Xin chào
     example = Column(Text, nullable=True)
     difficulty = Column(Integer, default=1, nullable=False)
     stroke_gesture = Column(String(50), default="horizontal", nullable=False)  # horizontal, vertical, slash, backslash, v_shape, caret, circle, lightning
@@ -67,15 +66,14 @@ class VocabularyItemEntity(Base):
 
     # Quan hệ
     package = relationship("PackageEntity", back_populates="vocabulary_items")
-    progress_records = relationship("UserWordProgressEntity", back_populates="vocab", cascade="all, delete-orphan")
 
 
 class QuizItemEntity(Base):
     """Bảng câu hỏi trắc nghiệm thuộc về bài học"""
     __tablename__ = "quiz_items"
 
-    id = Column(String(64), primary_key=True)
-    package_id = Column(String(64), ForeignKey("learning_packages.package_id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(String(192), primary_key=True)
+    package_id = Column(String(128), ForeignKey("learning_packages.package_id", ondelete="CASCADE"), nullable=False, index=True)
     question = Column(Text, nullable=False)
     options_json = Column(Text, nullable=False)  # Lưu JSON list chuỗi 4 đáp án: ["A", "B", "C", "D"]
     correct_index = Column(Integer, default=0, nullable=False)
@@ -93,7 +91,8 @@ class GameSessionEntity(Base):
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
-    package_id = Column(String(64), ForeignKey("learning_packages.package_id", ondelete="CASCADE"), nullable=False, index=True)
+    # Lưu string package_id linh hoạt (hỗ trợ cả deck DB, 20 bài curriculum built-in, và deck Gemini client)
+    package_id = Column(String(128), nullable=False, index=True)
     game_mode = Column(String(50), nullable=False)  # chicken-shooter, magic-touch, quiz-arena, granny-forest, flashcard
     score = Column(Integer, default=0, nullable=False)
     streak = Column(Integer, default=0, nullable=False)
@@ -104,7 +103,6 @@ class GameSessionEntity(Base):
 
     # Quan hệ
     user = relationship("UserEntity", back_populates="game_sessions")
-    package = relationship("PackageEntity", back_populates="game_sessions")
 
 
 class UserWordProgressEntity(Base):
@@ -113,7 +111,7 @@ class UserWordProgressEntity(Base):
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    vocab_id = Column(String(64), ForeignKey("vocabulary_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    vocab_id = Column(String(192), nullable=False, index=True)
     mastery_level = Column(Integer, default=0, nullable=False)  # 0 đến 5 sao
     correct_count = Column(Integer, default=0, nullable=False)
     wrong_count = Column(Integer, default=0, nullable=False)
@@ -121,7 +119,6 @@ class UserWordProgressEntity(Base):
 
     # Quan hệ
     user = relationship("UserEntity", back_populates="word_progress")
-    vocab = relationship("VocabularyItemEntity", back_populates="progress_records")
 
 
 class DocumentRecordEntity(Base):
@@ -135,7 +132,7 @@ class DocumentRecordEntity(Base):
     char_count = Column(Integer, default=0, nullable=False)
     custom_prompt = Column(Text, nullable=True) # Lời nhắc/câu lệnh prompt người dùng nhập
     vlm_mode = Column(String(100), default="vlm-active", nullable=False)
-    package_id = Column(String(64), ForeignKey("learning_packages.package_id", ondelete="SET NULL"), nullable=True)
+    package_id = Column(String(128), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 

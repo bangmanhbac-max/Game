@@ -87,7 +87,7 @@ def init_db():
             for mode, score, streak, max_s, acc, w_def in sample_records:
                 session_rec = GameSessionEntity(
                     user_id=demo_user.id,
-                    package_id="default-chinese-hsk1",
+                    package_id="sample-chinese-hsk1",
                     game_mode=mode,
                     score=score,
                     streak=streak,

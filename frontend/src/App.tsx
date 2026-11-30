@@ -3,6 +3,7 @@ import { Navbar, ActiveTab } from './components/Navbar';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { LeaderboardModal } from './components/auth/LeaderboardModal';
+import { MyProgressModal } from './components/auth/MyProgressModal';
 import { AuthProvider } from './context/AuthContext';
 import { VietnamStarCursor } from './components/effects/VietnamStarCursor';
 import { DolphinCompanion } from './components/effects/DolphinCompanion';
@@ -21,7 +22,7 @@ import { WorldCommunityModal } from './components/community/WorldCommunityModal'
 import { ContactModal } from './components/contact/ContactModal';
 import { WebDatabaseAdminModal } from './components/admin/WebDatabaseAdminModal';
 import { LearningPackage } from './types/learning_content';
-import { fetchDecks, saveCustomDeck, deleteCustomDeck } from './lib/api';
+import { fetchDecks, saveCustomDeck, deleteCustomDeck, recordGameSession } from './lib/api';
 import { soundManager } from './games/common/SoundSynthesizer';
 import { ALL_CURRICULUM_DECKS } from './lib/curriculumData';
 
@@ -84,19 +85,47 @@ const INITIAL_DEFAULT_DECKS: LearningPackage[] = [
   ...ALL_CURRICULUM_DECKS,
 ];
 
+const ACTIVE_DECK_STORAGE_KEY = 'eduplay_active_deck_id';
+const MUTED_STORAGE_KEY = 'eduplay_is_muted';
+const DOLPHIN_STORAGE_KEY = 'eduplay_dolphin_active';
+
 const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [decks, setDecks] = useState<LearningPackage[]>(INITIAL_DEFAULT_DECKS);
-  const [activeDeck, setActiveDeck] = useState<LearningPackage>(DEFAULT_CHINESE_DECK);
+  const [activeDeck, setActiveDeck] = useState<LearningPackage>(() => {
+    try {
+      const savedId = localStorage.getItem(ACTIVE_DECK_STORAGE_KEY);
+      if (savedId) {
+        const found = INITIAL_DEFAULT_DECKS.find((d) => d.package_id === savedId);
+        if (found) return found;
+      }
+    } catch {}
+    return DEFAULT_CHINESE_DECK;
+  });
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
+  const [isProgressOpen, setIsProgressOpen] = useState(false);
   const [isDocumentsOpen, setIsDocumentsOpen] = useState(false);
   const [isCommunityOpen, setIsCommunityOpen] = useState(false);
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [isDbAdminOpen, setIsDbAdminOpen] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-  const [isDolphinActive, setIsDolphinActive] = useState(true);
+  const [isMuted, setIsMuted] = useState<boolean>(() => {
+    try {
+      const muted = localStorage.getItem(MUTED_STORAGE_KEY) === 'true';
+      soundManager.setMuted(muted);
+      return muted;
+    } catch {
+      return false;
+    }
+  });
+  const [isDolphinActive, setIsDolphinActive] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(DOLPHIN_STORAGE_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [isTourOpen, setIsTourOpen] = useState(false);
 
   useEffect(() => {
@@ -120,7 +149,15 @@ const AppContent: React.FC = () => {
             }
           }
           setDecks(merged);
-          setActiveDeck(serverDecks[0]);
+
+          let preferred: LearningPackage | undefined;
+          try {
+            const savedId = localStorage.getItem(ACTIVE_DECK_STORAGE_KEY);
+            if (savedId) {
+              preferred = merged.find((d) => d.package_id === savedId);
+            }
+          } catch {}
+          setActiveDeck(preferred || serverDecks[0]);
         }
       })
       .catch(() => {
@@ -131,10 +168,19 @@ const AppContent: React.FC = () => {
   const handleToggleSound = () => {
     const muted = soundManager.toggleMute();
     setIsMuted(muted);
+    try {
+      localStorage.setItem(MUTED_STORAGE_KEY, String(muted));
+    } catch {}
   };
 
   const handleToggleDolphin = () => {
-    setIsDolphinActive((prev) => !prev);
+    setIsDolphinActive((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(DOLPHIN_STORAGE_KEY, String(next));
+      } catch {}
+      return next;
+    });
   };
 
   const handleSavePackage = (pkg: LearningPackage) => {
@@ -148,6 +194,9 @@ const AppContent: React.FC = () => {
       return [pkg, ...prev];
     });
     setActiveDeck(pkg);
+    try {
+      localStorage.setItem(ACTIVE_DECK_STORAGE_KEY, pkg.package_id);
+    } catch {}
     saveCustomDeck(pkg).catch(() => {});
   };
 
@@ -164,16 +213,25 @@ const AppContent: React.FC = () => {
     if (remaining.length === 0) {
       setDecks([DEFAULT_CHINESE_DECK]);
       setActiveDeck(DEFAULT_CHINESE_DECK);
+      try {
+        localStorage.setItem(ACTIVE_DECK_STORAGE_KEY, DEFAULT_CHINESE_DECK.package_id);
+      } catch {}
     } else {
       setDecks(remaining);
       if (activeDeck.package_id === packageId) {
         setActiveDeck(remaining[0]);
+        try {
+          localStorage.setItem(ACTIVE_DECK_STORAGE_KEY, remaining[0].package_id);
+        } catch {}
       }
     }
   };
 
   const handleSelectDeck = (deck: LearningPackage) => {
     setActiveDeck(deck);
+    try {
+      localStorage.setItem(ACTIVE_DECK_STORAGE_KEY, deck.package_id);
+    } catch {}
   };
 
   return (
@@ -194,6 +252,7 @@ const AppContent: React.FC = () => {
         onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+        onOpenProgress={() => setIsProgressOpen(true)}
         onOpenDocuments={() => setIsDocumentsOpen(true)}
         onOpenCommunity={() => setIsCommunityOpen(true)}
         onOpenContact={() => setIsContactOpen(true)}
@@ -255,6 +314,17 @@ const AppContent: React.FC = () => {
           <GrannyEscapeGame
             packageData={activeDeck}
             onBackToDashboard={() => setActiveTab('dashboard')}
+            onRecordScore={(score, accuracy, wordsDefeated) => {
+              recordGameSession({
+                package_id: activeDeck.package_id,
+                game_mode: 'granny-forest',
+                score,
+                streak: wordsDefeated,
+                max_streak: wordsDefeated,
+                accuracy,
+                words_defeated: wordsDefeated,
+              });
+            }}
           />
         )}
 
@@ -262,6 +332,17 @@ const AppContent: React.FC = () => {
           <FlashcardArena
             packageData={activeDeck}
             onBackToDashboard={() => setActiveTab('dashboard')}
+            onRecordScore={(score, accuracy, wordsDefeated) => {
+              recordGameSession({
+                package_id: activeDeck.package_id,
+                game_mode: 'flashcard',
+                score,
+                streak: wordsDefeated,
+                max_streak: wordsDefeated,
+                accuracy,
+                words_defeated: wordsDefeated,
+              });
+            }}
           />
         )}
       </main>
@@ -290,6 +371,15 @@ const AppContent: React.FC = () => {
       <LeaderboardModal
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
+        onOpenProgress={() => setIsProgressOpen(true)}
+      />
+
+      {/* Personal Progress & Match History Modal */}
+      <MyProgressModal
+        isOpen={isProgressOpen}
+        onClose={() => setIsProgressOpen(false)}
+        decks={decks}
+        onOpenAuthModal={() => setIsAuthModalOpen(true)}
       />
 
       {/* Documents & Decks Manager Modal */}

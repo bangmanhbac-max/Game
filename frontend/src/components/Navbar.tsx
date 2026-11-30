@@ -17,7 +17,8 @@ import {
   Layers,
   Menu,
   X,
-  Compass
+  Compass,
+  BarChart3
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { UserProfileMenu } from './auth/UserProfileMenu';
@@ -33,6 +34,7 @@ interface NavbarProps {
   onOpenApiKeyModal: () => void;
   onOpenAuthModal: () => void;
   onOpenLeaderboard: () => void;
+  onOpenProgress: () => void;
   onOpenDocuments?: () => void;
   onOpenCommunity?: () => void;
   onOpenContact: () => void;
@@ -50,6 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenApiKeyModal,
   onOpenAuthModal,
   onOpenLeaderboard,
+  onOpenProgress,
   onOpenDocuments,
   onOpenCommunity,
   onOpenContact,
@@ -309,7 +312,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* User Auth Profile Pill or Login Button */}
           {isAuthenticated ? (
-            <UserProfileMenu onOpenLeaderboard={onOpenLeaderboard} />
+            <UserProfileMenu onOpenLeaderboard={onOpenLeaderboard} onOpenProgress={onOpenProgress} />
           ) : (
             <button
               onClick={onOpenAuthModal}
@@ -480,6 +483,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
                 </>
               )}
+
+              <button
+                onClick={() => handleMobileModalOpen(onOpenProgress)}
+                className="flex items-center justify-center gap-2 p-3 rounded-xl bg-[#161F30]/80 border border-cyan-500/30 text-cyan-300 hover:text-white text-xs font-semibold min-h-[44px]"
+              >
+                <BarChart3 className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span>My Progress & History</span>
+              </button>
 
               <button
                 onClick={() => handleMobileModalOpen(onOpenContact)}

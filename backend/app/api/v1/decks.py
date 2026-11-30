@@ -14,19 +14,30 @@ router = APIRouter()
 
 def entity_to_pydantic(entity: PackageEntity) -> LearningPackage:
     """Chuyển đổi SQLAlchemy PackageEntity sang Pydantic LearningPackage model"""
-    vocab_items = [
-        VocabularyItem(
-            id=v.id.split("-")[-1] if "-" in v.id else v.id,
-            target_text=v.target_text,
-            phonetic=v.phonetic,
-            type_target=v.type_target,
-            meaning=v.meaning,
-            example=v.example,
-            difficulty=v.difficulty,
-            stroke_gesture=v.stroke_gesture
+    vocab_items = []
+    for v in entity.vocabulary_items:
+        chars = None
+        if v.characters_json:
+            try:
+                parsed_chars = json.loads(v.characters_json)
+                if isinstance(parsed_chars, list):
+                    chars = [str(c) for c in parsed_chars]
+            except Exception:
+                chars = None
+
+        vocab_items.append(
+            VocabularyItem(
+                id=v.id.split("-")[-1] if "-" in v.id else v.id,
+                target_text=v.target_text,
+                phonetic=v.phonetic,
+                type_target=v.type_target,
+                meaning=v.meaning,
+                example=v.example,
+                difficulty=v.difficulty,
+                stroke_gesture=v.stroke_gesture,
+                characters=chars,
+            )
         )
-        for v in entity.vocabulary_items
-    ]
 
     quiz_items = []
     for q in entity.quiz_items:
@@ -60,7 +71,7 @@ def entity_to_pydantic(entity: PackageEntity) -> LearningPackage:
         ),
         quiz_deck=QuizDeck(
             id=f"quiz-{entity.package_id}",
-            title=f"Đấu Trường Quiz: {entity.title}",
+            title=f"Quiz Arena: {entity.title}",
             description=entity.description or "",
             items=quiz_items
         )
@@ -117,26 +128,30 @@ async def save_deck(
         db.add(existing)
 
     # Thêm Vocabulary Items
+    safe_pkg_id = package.package_id[:128]
     for idx, v in enumerate(package.vocabulary_deck.items):
+        raw_vid = f"{safe_pkg_id}-{v.id}-{idx}"
         v_entity = VocabularyItemEntity(
-            id=f"{package.package_id}-{v.id}",
-            package_id=package.package_id,
-            target_text=v.target_text,
-            phonetic=v.phonetic,
-            type_target=v.type_target,
-            meaning=v.meaning,
+            id=raw_vid[:190],
+            package_id=safe_pkg_id,
+            target_text=(v.target_text or "")[:255],
+            phonetic=(v.phonetic or "")[:255],
+            type_target=(v.type_target or "")[:255],
+            meaning=v.meaning or "",
             example=v.example,
             difficulty=v.difficulty,
-            stroke_gesture=v.stroke_gesture,
+            stroke_gesture=(v.stroke_gesture or "horizontal")[:50],
+            characters_json=json.dumps(v.characters, ensure_ascii=False) if v.characters else None,
             order_index=idx
         )
         db.add(v_entity)
 
     # Thêm Quiz Items
     for idx, q in enumerate(package.quiz_deck.items):
+        raw_qid = f"{safe_pkg_id}-{q.id}-{idx}"
         q_entity = QuizItemEntity(
-            id=f"{package.package_id}-{q.id}",
-            package_id=package.package_id,
+            id=raw_qid[:190],
+            package_id=safe_pkg_id,
             question=q.question,
             options_json=json.dumps(q.options, ensure_ascii=False),
             correct_index=q.correct_index,

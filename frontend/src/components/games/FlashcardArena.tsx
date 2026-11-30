@@ -10,6 +10,7 @@ import {
   Trophy
 } from 'lucide-react';
 import { VocabularyItem, LearningPackage } from '../../types/learning_content';
+import { recordWordProgress } from '../../lib/api';
 
 interface FlashcardArenaProps {
   vocabularyItems?: VocabularyItem[];
@@ -50,10 +51,16 @@ export const FlashcardArena: React.FC<FlashcardArenaProps> = ({
   };
 
   const handleNext = (mastered: boolean) => {
+    const nextMastered = mastered ? masteredCount + 1 : masteredCount;
     if (mastered) {
-      setMasteredCount((c) => c + 1);
+      setMasteredCount(nextMastered);
     } else {
       setReviewCount((c) => c + 1);
+    }
+
+    if (currentItem) {
+      const uniqueVocabId = `${packageData?.package_id || 'default'}-${currentItem.id}`;
+      recordWordProgress([{ vocab_id: uniqueVocabId, is_correct: mastered }]).catch(() => {});
     }
 
     setIsFlipped(false);
@@ -61,8 +68,8 @@ export const FlashcardArena: React.FC<FlashcardArenaProps> = ({
       setCurrentIndex((idx) => idx + 1);
     } else {
       setIsFinished(true);
-      const acc = Math.round(((masteredCount + (mastered ? 1 : 0)) / (activeItems.length || 1)) * 100);
-      onRecordScore?.(masteredCount * 100, acc, activeItems.length);
+      const acc = Math.round((nextMastered / (activeItems.length || 1)) * 100);
+      onRecordScore?.(nextMastered * 100, acc, nextMastered);
     }
   };
 

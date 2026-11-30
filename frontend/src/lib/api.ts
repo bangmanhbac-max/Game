@@ -1,7 +1,36 @@
 import { LearningPackage } from '../types/learning_content';
-import { User, LoginCredentials, RegisterData, AuthResponse, LeaderboardItem, GameRecordData } from '../types/auth';
+import {
+  User,
+  LoginCredentials,
+  RegisterData,
+  AuthResponse,
+  LeaderboardItem,
+  GameRecordData,
+  GameSessionRecord,
+  UserStatsSummary,
+  WordProgressItem,
+} from '../types/auth';
 
-const API_BASE = '/api/v1';
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+export const API_BASE = rawApiBase
+  ? (rawApiBase.endsWith('/api/v1') ? rawApiBase : `${rawApiBase}/api/v1`)
+  : '/api/v1';
+
+export async function checkBackendHealth(): Promise<{ online: boolean; dialect?: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/health`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = await res.json();
+      return { online: data?.status === 'ok', dialect: data?.dialect };
+    }
+  } catch {
+    // offline
+  }
+  return { online: false };
+}
 
 export interface DocumentExtractResult {
   filename: string;
@@ -646,27 +675,57 @@ export async function generateLearningContent(rawText: string, filename?: string
 
 // ================= DECKS APIS =================
 
+function readLocalSavedDecks(): LearningPackage[] {
+  try {
+    const raw = localStorage.getItem('eduplay_saved_decks');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalSavedDecks(decks: LearningPackage[]) {
+  try {
+    localStorage.setItem('eduplay_saved_decks', JSON.stringify(decks));
+  } catch {}
+}
+
 export async function fetchDecks(): Promise<LearningPackage[]> {
+  const localDecks = readLocalSavedDecks();
   try {
     const res = await fetch(`${API_BASE}/decks`, {
       headers: getAuthHeaders(),
     });
     const contentType = res.headers.get('content-type') || '';
     if (res.ok && contentType.includes('application/json')) {
-      return await res.json();
+      const serverDecks: LearningPackage[] = await res.json();
+      const merged = [...serverDecks];
+      for (const localDeck of localDecks) {
+        if (!merged.some((d) => d.package_id === localDeck.package_id)) {
+          merged.push(localDeck);
+        }
+      }
+      return merged;
     }
   } catch (e) {
     console.warn('Backend decks unreachable, using client cached decks');
   }
 
-  try {
-    const localDecks = localStorage.getItem('eduplay_saved_decks');
-    if (localDecks) return JSON.parse(localDecks);
-  } catch {}
-  return [];
+  return localDecks;
 }
 
 export async function saveCustomDeck(pkg: LearningPackage): Promise<LearningPackage> {
+  // Always keep a deduplicated local cache copy
+  const localDecks = readLocalSavedDecks();
+  const existingIdx = localDecks.findIndex((d) => d.package_id === pkg.package_id);
+  if (existingIdx >= 0) {
+    localDecks[existingIdx] = pkg;
+  } else {
+    localDecks.unshift(pkg);
+  }
+  writeLocalSavedDecks(localDecks);
+
   try {
     const res = await fetch(`${API_BASE}/decks`, {
       method: 'POST',
@@ -678,18 +737,17 @@ export async function saveCustomDeck(pkg: LearningPackage): Promise<LearningPack
       return await res.json();
     }
   } catch (e) {
-    console.warn('Backend save decks unreachable, saving to localStorage');
+    console.warn('Backend save decks unreachable, saved to localStorage');
   }
 
-  try {
-    const localDecks = JSON.parse(localStorage.getItem('eduplay_saved_decks') || '[]');
-    localDecks.unshift(pkg);
-    localStorage.setItem('eduplay_saved_decks', JSON.stringify(localDecks));
-  } catch {}
   return pkg;
 }
 
 export async function deleteCustomDeck(packageId: string): Promise<boolean> {
+  // Always clean local cache so deleted decks stay deleted
+  const localDecks = readLocalSavedDecks();
+  writeLocalSavedDecks(localDecks.filter((d) => d.package_id !== packageId));
+
   try {
     const res = await fetch(`${API_BASE}/decks/${packageId}`, {
       method: 'DELETE',
@@ -697,16 +755,10 @@ export async function deleteCustomDeck(packageId: string): Promise<boolean> {
     });
     if (res.ok) return true;
   } catch (e) {
-    console.warn('Backend delete deck unreachable, removing from localStorage');
+    console.warn('Backend delete deck unreachable, removed from localStorage');
   }
 
-  try {
-    const localDecks: LearningPackage[] = JSON.parse(localStorage.getItem('eduplay_saved_decks') || '[]');
-    const next = localDecks.filter(d => d.package_id !== packageId);
-    localStorage.setItem('eduplay_saved_decks', JSON.stringify(next));
-    return true;
-  } catch {}
-  return false;
+  return true;
 }
 
 // ================= DOCUMENTS MANAGEMENT APIS =================
@@ -917,18 +969,184 @@ export async function executeSqlQuery(query: string): Promise<any> {
   return res.json();
 }
 
-// ================= GAME RECORDS & LEADERBOARD =================
+// ================= GAME RECORDS, STATS & LEADERBOARD =================
+
+const LOCAL_HISTORY_KEY = 'eduplay_local_history';
+const LOCAL_WORD_PROGRESS_KEY = 'eduplay_word_progress';
+
+export function hasCloudAuthToken(): boolean {
+  const token = localStorage.getItem('eduplay_token');
+  return Boolean(token && !token.startsWith('jwt_token_local_'));
+}
+
+function readLocalHistory(): GameSessionRecord[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendLocalHistory(data: GameRecordData): void {
+  try {
+    const currentUserRaw = localStorage.getItem('eduplay_current_user');
+    const currentUser = currentUserRaw ? JSON.parse(currentUserRaw) : null;
+    const history = readLocalHistory();
+    const record: GameSessionRecord = {
+      id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      user_id: currentUser?.id || null,
+      package_id: data.package_id,
+      game_mode: data.game_mode,
+      score: Math.max(0, Math.round(data.score)),
+      streak: data.streak || 0,
+      max_streak: data.max_streak || 0,
+      accuracy: Math.min(100, Math.max(0, Number(data.accuracy) || 0)),
+      words_defeated: data.words_defeated || 0,
+      played_at: new Date().toISOString(),
+    };
+    history.unshift(record);
+    localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(history.slice(0, 60)));
+  } catch {}
+}
+
+function readLocalWordProgressMap(): Record<string, WordProgressItem> {
+  try {
+    const raw = localStorage.getItem(LOCAL_WORD_PROGRESS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 export async function recordGameSession(data: GameRecordData): Promise<void> {
+  appendLocalHistory(data);
+
   try {
     await fetch(`${API_BASE}/games/record`, {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify({
+        ...data,
+        score: Math.max(0, Math.round(data.score)),
+      }),
     });
   } catch {
-    // Không chặn game nếu mạng gián đoạn
+    // Keep gameplay uninterrupted if backend/network is offline
   }
+}
+
+export async function fetchMyGameStats(): Promise<{ stats: UserStatsSummary; source: 'cloud' | 'local' }> {
+  if (hasCloudAuthToken()) {
+    try {
+      const res = await fetch(`${API_BASE}/games/my-stats`, {
+        headers: getAuthHeaders(),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const stats: UserStatsSummary = await res.json();
+        return { stats, source: 'cloud' };
+      }
+    } catch {
+      // Fall back to local history below
+    }
+  }
+
+  const sessions = readLocalHistory();
+  const wordMap = readLocalWordProgressMap();
+  const total_games = sessions.length;
+  const total_score = sessions.reduce((acc, s) => acc + (s.score || 0), 0);
+  const best_score = sessions.reduce((max, s) => Math.max(max, s.score || 0), 0);
+  const avg_accuracy = total_games > 0
+    ? Number((sessions.reduce((acc, s) => acc + (s.accuracy || 0), 0) / total_games).toFixed(1))
+    : 0;
+  const total_words_defeated = sessions.reduce((acc, s) => acc + (s.words_defeated || 0), 0);
+  const by_mode: Record<string, number> = {};
+  for (const s of sessions) {
+    by_mode[s.game_mode] = (by_mode[s.game_mode] || 0) + 1;
+  }
+  const mastered_words_count = Object.values(wordMap).filter((w) => w.mastery_level >= 3).length;
+
+  return {
+    stats: {
+      total_games,
+      total_score,
+      best_score,
+      avg_accuracy,
+      total_words_defeated,
+      mastered_words_count,
+      by_mode,
+      recent_sessions: sessions.slice(0, 30),
+    },
+    source: 'local',
+  };
+}
+
+export async function recordWordProgress(
+  items: Array<{ vocab_id: string; is_correct: boolean }>
+): Promise<void> {
+  if (!items || items.length === 0) return;
+
+  // Update local spaced repetition map first
+  try {
+    const map = readLocalWordProgressMap();
+    const now = new Date().toISOString();
+    for (const item of items) {
+      if (!item.vocab_id) continue;
+      const prev = map[item.vocab_id];
+      if (!prev) {
+        map[item.vocab_id] = {
+          vocab_id: item.vocab_id,
+          mastery_level: item.is_correct ? 3 : 1,
+          correct_count: item.is_correct ? 1 : 0,
+          wrong_count: item.is_correct ? 0 : 1,
+          last_reviewed_at: now,
+        };
+      } else {
+        map[item.vocab_id] = {
+          vocab_id: item.vocab_id,
+          mastery_level: item.is_correct
+            ? Math.min(5, prev.mastery_level + 1)
+            : Math.max(0, prev.mastery_level - 1),
+          correct_count: prev.correct_count + (item.is_correct ? 1 : 0),
+          wrong_count: prev.wrong_count + (item.is_correct ? 0 : 1),
+          last_reviewed_at: now,
+        };
+      }
+    }
+    localStorage.setItem(LOCAL_WORD_PROGRESS_KEY, JSON.stringify(map));
+  } catch {}
+
+  if (!hasCloudAuthToken()) return;
+
+  try {
+    await fetch(`${API_BASE}/games/word-progress`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ items }),
+    });
+  } catch {
+    // Offline fallback already saved
+  }
+}
+
+export async function fetchWordProgress(): Promise<WordProgressItem[]> {
+  if (hasCloudAuthToken()) {
+    try {
+      const res = await fetch(`${API_BASE}/games/word-progress`, {
+        headers: getAuthHeaders(),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        return await res.json();
+      }
+    } catch {
+      // Fallback
+    }
+  }
+  return Object.values(readLocalWordProgressMap());
 }
 
 export async function fetchLeaderboard(gameMode?: string): Promise<LeaderboardItem[]> {
@@ -943,14 +1161,43 @@ export async function fetchLeaderboard(gameMode?: string): Promise<LeaderboardIt
       return await res.json();
     }
   } catch (e) {
-    console.warn('Backend leaderboard unreachable, using mock leaderboard');
+    console.warn('Backend leaderboard unreachable, using mock + local leaderboard');
   }
 
-  return [
+  const fallbackDemos: LeaderboardItem[] = [
     { rank: 1, username: 'tony_stark_3000', full_name: 'Tony Stark (Iron Man)', avatar: 'iron-man', score: 9850, accuracy: 99.2, game_mode: 'magic-touch', played_at: '2026-11-01' },
     { rank: 2, username: 'dr_strange_sanctum', full_name: 'Doctor Strange', avatar: 'doctor-strange', score: 9420, accuracy: 97.5, game_mode: 'quiz-arena', played_at: '2026-11-01' },
     { rank: 3, username: 'cap_steve', full_name: 'Steve Rogers', avatar: 'cap', score: 8900, accuracy: 95.0, game_mode: 'chicken-shooter', played_at: '2026-10-31' },
-    { rank: 4, username: 'thor_asgard', full_name: 'Thor Odinson', avatar: 'thor', score: 8650, accuracy: 93.8, game_mode: 'granny-3d', played_at: '2026-10-30' },
+    { rank: 4, username: 'thor_asgard', full_name: 'Thor Odinson', avatar: 'thor', score: 8650, accuracy: 93.8, game_mode: 'granny-forest', played_at: '2026-10-30' },
   ];
+
+  // Merge user's local recorded sessions when offline so they see their own scores too
+  try {
+    const currentUserRaw = localStorage.getItem('eduplay_current_user');
+    const currentUser = currentUserRaw ? JSON.parse(currentUserRaw) : null;
+    const localRows: LeaderboardItem[] = readLocalHistory()
+      .filter((s) => !gameMode || s.game_mode === gameMode)
+      .slice(0, 10)
+      .map((s, idx) => ({
+        rank: idx + 1,
+        username: currentUser?.username || 'you_local',
+        full_name: currentUser?.full_name || currentUser?.username || 'You (This Browser)',
+        avatar: currentUser?.avatar || 'iron-man',
+        score: s.score,
+        accuracy: s.accuracy,
+        game_mode: s.game_mode,
+        played_at: s.played_at,
+      }));
+
+    const filteredDemos = gameMode
+      ? fallbackDemos.filter((d) => d.game_mode === gameMode)
+      : fallbackDemos;
+
+    return [...localRows, ...filteredDemos]
+      .sort((a, b) => b.score - a.score)
+      .map((item, idx) => ({ ...item, rank: idx + 1 }));
+  } catch {
+    return gameMode ? fallbackDemos.filter((d) => d.game_mode === gameMode) : fallbackDemos;
+  }
 }
 

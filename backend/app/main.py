@@ -1,7 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from .core.config import settings
 from .db.init_db import init_db
+from .db.session import engine
 from .api.v1 import upload, generate, decks, auth, games, documents, chat, community, contact, admin_db
 
 # Tự động khởi tạo Database và seed dữ liệu ban đầu
@@ -10,12 +12,12 @@ init_db()
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="Backend API cho hệ thống học tập trò chơi hóa bằng AI (Auth, Database, VLM Engine, 3D Granny Escape, Web Admin)",
-    version="2.1.0"
+    version="2.2.0"
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -40,8 +42,27 @@ async def root():
         "status": "online",
         "service": settings.PROJECT_NAME,
         "database": "connected",
+        "database_dialect": engine.dialect.name,
         "auth": "JWT enabled",
         "docs_url": "/docs"
+    }
+
+
+@app.get("/health")
+@app.get(f"{settings.API_V1_STR}/health")
+async def health_check():
+    """Health check endpoint for cloud hosts (Render/Koyeb/HuggingFace) & DB ping"""
+    db_ok = False
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            db_ok = True
+    except Exception:
+        db_ok = False
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "database": "connected" if db_ok else "error",
+        "dialect": engine.dialect.name
     }
 
 if __name__ == "__main__":

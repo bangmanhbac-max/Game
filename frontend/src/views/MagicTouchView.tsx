@@ -45,30 +45,38 @@ export const MagicTouchView: React.FC<MagicTouchViewProps> = ({
   const [hp, setHp] = useState(3);
   const [maxHp] = useState(3);
   const [wave, setWave] = useState(1);
+  const latestStatsRef = useRef<GameStats>(stats);
+  const hasRecordedRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!canvasRef.current) return;
+    hasRecordedRef.current = false;
 
     const engine = new MagicTouchEngine(
       canvasRef.current,
       packageData.vocabulary_deck,
       {
         onStatsUpdate: (newStats, currentHp, _maximumHp, currentWave) => {
+          latestStatsRef.current = newStats;
           setStats(newStats);
           setHp(currentHp);
           setWave(currentWave);
         },
         onGameStateChange: (newState) => {
           setGameState(newState);
-          if (newState === 'GAMEOVER' || newState === 'VICTORY') {
+          if (newState === 'PLAYING') {
+            hasRecordedRef.current = false;
+          } else if ((newState === 'GAMEOVER' || newState === 'VICTORY') && !hasRecordedRef.current) {
+            hasRecordedRef.current = true;
+            const finalStats = latestStatsRef.current;
             recordGameSession({
               package_id: packageData.package_id,
               game_mode: 'magic-touch',
-              score: stats.score,
-              streak: stats.streak,
-              max_streak: stats.maxStreak,
-              accuracy: stats.accuracy,
-              words_defeated: stats.wordsDefeated,
+              score: finalStats.score,
+              streak: finalStats.streak,
+              max_streak: finalStats.maxStreak,
+              accuracy: finalStats.accuracy,
+              words_defeated: finalStats.wordsDefeated,
             });
           }
         },

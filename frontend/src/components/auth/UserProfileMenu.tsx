@@ -1,13 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { LogOut, Trophy, Shield, ChevronDown } from 'lucide-react';
+import { LogOut, Trophy, Shield, ChevronDown, BarChart3 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { HERO_AVATARS } from './AuthModal';
 
 interface UserProfileMenuProps {
   onOpenLeaderboard: () => void;
+  onOpenProgress: () => void;
 }
 
-export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ onOpenLeaderboard }) => {
+export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ onOpenLeaderboard, onOpenProgress }) => {
   const { user, logout, updateProfile } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [isChangingAvatar, setIsChangingAvatar] = useState(false);
@@ -76,6 +77,14 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({ onOpenLeaderbo
             >
               <Shield className="w-4 h-4 text-cyan-400" />
               <span>Change Superhero Avatar</span>
+            </button>
+
+            <button
+              onClick={() => { setIsOpen(false); onOpenProgress(); }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-gray-300 hover:text-white hover:bg-gray-800/60 transition"
+            >
+              <BarChart3 className="w-4 h-4 text-emerald-400" />
+              <span>My Progress & History</span>
             </button>
 
             <button

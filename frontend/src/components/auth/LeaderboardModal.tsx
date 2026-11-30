@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Trophy, Medal, Flame, Zap, Compass, RefreshCw } from 'lucide-react';
+import { X, Trophy, Medal, Flame, Zap, Compass, RefreshCw, Ghost, Layers, BarChart3 } from 'lucide-react';
 import { LeaderboardItem } from '../../types/auth';
 import { fetchLeaderboard } from '../../lib/api';
 import { HERO_AVATARS } from './AuthModal';
@@ -7,9 +7,10 @@ import { HERO_AVATARS } from './AuthModal';
 interface LeaderboardModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenProgress?: () => void;
 }
 
-export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onClose }) => {
+export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onClose, onOpenProgress }) => {
   const [filterMode, setFilterMode] = useState<string>('all');
   const [items, setItems] = useState<LeaderboardItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -55,12 +56,26 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-white p-2 rounded-xl bg-gray-800/40 hover:bg-gray-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenProgress && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenProgress();
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-bold transition cursor-pointer"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">My History</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="text-gray-400 hover:text-white p-2 rounded-xl bg-gray-800/40 hover:bg-gray-800 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Filter Pills */}
@@ -70,6 +85,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
             { id: 'chicken-shooter', label: 'Stark Typist', icon: <Flame className="w-3.5 h-3.5 text-amber-400" /> },
             { id: 'magic-touch', label: 'Doctor Strange', icon: <Compass className="w-3.5 h-3.5 text-pink-400" /> },
             { id: 'quiz-arena', label: 'Speed Quiz', icon: <Zap className="w-3.5 h-3.5 text-emerald-400" /> },
+            { id: 'granny-forest', label: 'Granny 3D', icon: <Ghost className="w-3.5 h-3.5 text-red-400" /> },
+            { id: 'flashcard', label: 'Flashcards', icon: <Layers className="w-3.5 h-3.5 text-blue-400" /> },
           ].map((tab) => (
             <button
               key={tab.id}

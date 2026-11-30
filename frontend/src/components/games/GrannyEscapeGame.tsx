@@ -127,6 +127,8 @@ export const GrannyEscapeGame: React.FC<GrannyEscapeGameProps> = ({
   const flashlightOnRef = useRef<boolean>(true);
   const soundEnabledRef = useRef<boolean>(true);
   const gameStateRef = useRef<'playing' | 'escaped' | 'caught'>('playing');
+  const scoreRef = useRef<number>(0);
+  const hasRecordedRoundRef = useRef<boolean>(false);
   const playerPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 5.8, 6));
   const playerYawRef = useRef<number>(Math.PI);
   const playerFloorLevelRef = useRef<number>(2); // 2: Upper, 1: Ground, 0: Basement
@@ -463,6 +465,10 @@ export const GrannyEscapeGame: React.FC<GrannyEscapeGameProps> = ({
       nearbyPaperRef.current = null;
       setNearbyPaper(null);
 
+      const pts = paper.isTarget ? 150 : 25;
+      scoreRef.current += pts;
+      setScore(scoreRef.current);
+
       if (Math.random() < 0.35) {
         setGrannyAlertMsg('Granny heard paper rustling nearby!');
         playSfx('alert');
@@ -486,12 +492,19 @@ export const GrannyEscapeGame: React.FC<GrannyEscapeGameProps> = ({
       placedLocksRef.current = updated;
       setPlacedLocks(updated);
 
+      scoreRef.current += 100;
+      setScore(scoreRef.current);
+
       if (updated.length >= targetChars.length) {
         setTimeout(() => {
           setGameState('escaped');
           gameStateRef.current = 'escaped';
-          setScore((sc) => sc + 500);
-          onRecordScore?.(score + 500, 100, 1);
+          scoreRef.current += 500;
+          setScore(scoreRef.current);
+          if (!hasRecordedRoundRef.current) {
+            hasRecordedRoundRef.current = true;
+            onRecordScore?.(scoreRef.current, 100, targetChars.length);
+          }
         }, 800);
       }
     }
@@ -1462,6 +1475,11 @@ export const GrannyEscapeGame: React.FC<GrannyEscapeGameProps> = ({
               setIsJumpscare(false);
               setGameState('caught');
               gameStateRef.current = 'caught';
+              if (!hasRecordedRoundRef.current && scoreRef.current > 0) {
+                hasRecordedRoundRef.current = true;
+                const partialAcc = Math.round((placedLocksRef.current.length / Math.max(1, targetChars.length)) * 100);
+                onRecordScore?.(scoreRef.current, partialAcc, placedLocksRef.current.length);
+              }
             }
           }, 45);
         }
@@ -1967,6 +1985,7 @@ export const GrannyEscapeGame: React.FC<GrannyEscapeGameProps> = ({
             <div className="flex items-center justify-center gap-3 pt-2">
               <button
                 onClick={() => {
+                  hasRecordedRoundRef.current = false;
                   setCollectedPapers([]);
                   setPlacedLocks([]);
                   setCurrentWordIndex((idx) => (idx + 1) % (activeItems.length || 1));
@@ -2001,6 +2020,9 @@ export const GrannyEscapeGame: React.FC<GrannyEscapeGameProps> = ({
             <div className="flex items-center justify-center gap-3 pt-2">
               <button
                 onClick={() => {
+                  hasRecordedRoundRef.current = false;
+                  scoreRef.current = 0;
+                  setScore(0);
                   setCollectedPapers([]);
                   setPlacedLocks([]);
                   setGameState('playing');
