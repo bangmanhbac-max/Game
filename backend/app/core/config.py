@@ -1,4 +1,5 @@
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
@@ -7,8 +8,21 @@ load_dotenv()
 
 def _normalize_database_url(raw_url: str) -> str:
     url = (raw_url or "sqlite:///./eduplay.db").strip()
+    if url.lower().startswith("psql "):
+        url = url[5:].strip()
+    url = url.strip("'\"")
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        parsed = urlsplit(url)
+        filtered_query = [
+            (k, v)
+            for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+            if k.lower() != "channel_binding"
+        ]
+        url = urlunsplit(
+            (parsed.scheme, parsed.netloc, parsed.path, urlencode(filtered_query), parsed.fragment)
+        )
     return url
 
 
