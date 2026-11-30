@@ -1,5 +1,6 @@
 import os
 import shutil
+import uuid
 from typing import Optional
 from datetime import datetime
 from fastapi import APIRouter, UploadFile, File, Form, Header, Depends, HTTPException
@@ -20,7 +21,7 @@ async def upload_document(
     x_gemini_key: Optional[str] = Header(None, alias="X-Gemini-Key"),
     db: Session = Depends(get_db)
 ):
-    filename = file.filename or "uploaded_file"
+    filename = os.path.basename(file.filename or "uploaded_file")
     ext = os.path.splitext(filename)[1].lower()
     
     allowed_exts = [".pdf", ".docx", ".doc", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp"]
@@ -30,7 +31,7 @@ async def upload_document(
             detail=f"Định dạng {ext} không được hỗ trợ. Vui lòng tải lên PDF, DOCX, TXT hoặc ảnh (PNG/JPG)."
         )
         
-    temp_path = os.path.join(settings.UPLOAD_DIR, filename)
+    temp_path = os.path.join(settings.UPLOAD_DIR, f"{uuid.uuid4().hex}_{filename}")
     try:
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
@@ -59,6 +60,7 @@ async def upload_document(
             db.add(doc_record)
             db.commit()
         except Exception as dbe:
+            db.rollback()
             print(f"[DB Warning] Could not save document record: {dbe}")
         
         return DocumentExtractResult(

@@ -201,36 +201,81 @@ class VLMEngine:
         return self._heuristic_vlm_disentangler(raw_text, filename)
 
     def _process_image_vlm(
-
         self, 
         image_path: str, 
         filename: str, 
-        active_key: Optional[str]
+        active_key: Optional[str],
+        custom_prompt: Optional[str] = None
     ) -> Tuple[str, LearningPackage, str]:
         """Xử lý trực tiếp ảnh thông qua Vision Encoder của VLM."""
-        if active_key:
+        clean_key = active_key.strip('\'"').strip() if active_key else ""
+        user_instruction = f"\nCHỈ THỊ ĐẶC BIỆT CỦA NGƯỜI DÙNG: {custom_prompt}\n" if custom_prompt else ""
+        image_prompt = (
+            f"{VLM_SYSTEM_PROMPT}\n{user_instruction}\n"
+            f"Đây là hình ảnh tài liệu/trang sách/bảng từ vựng tên: '{filename}'. "
+            f"Hãy dùng Vision Encoder phân tích toàn diện, khử nhiễu ảnh và xuất ra đúng JSON Schema quy định."
+        )
+
+        if clean_key:
             try:
                 import google.generativeai as genai
-                genai.configure(api_key=active_key)
+                genai.configure(api_key=clean_key)
                 model = self._create_gemini_model(
                     genai,
                     generation_config={"response_mime_type": "application/json"}
                 )
                 pil_img = Image.open(image_path)
-                
-                # Gọi trực tiếp Vision Encoder với prompt có cấu trúc
-                response = model.generate_content([
-                    VLM_SYSTEM_PROMPT,
-                    f"Đây là hình ảnh tài liệu/trang sách/bảng từ vựng tên: '{filename}'. "
-                    f"Hãy dùng Vision Encoder phân tích toàn diện, khử nhiễu ảnh và xuất ra đúng JSON Schema quy định.",
-                    pil_img
-                ])
+                response = model.generate_content([image_prompt, pil_img])
                 structured_data = self._clean_and_parse_json(response.text)
                 pkg = self._build_learning_package(structured_data, filename)
                 raw_text_summary = self._package_to_summary_text(pkg)
                 return raw_text_summary, pkg, "vlm-gemini-vision"
             except Exception as e:
-                print(f"[VLMEngine] Image Vision error: {e}")
+                print(f"[VLMEngine] Image Vision SDK error: {e}. Trying REST fallback...")
+
+            # REST API fallback for multimodal image input
+            try:
+                import base64
+                import mimetypes
+                import urllib.request
+                import urllib.parse
+
+                mime_type, _ = mimetypes.guess_type(image_path)
+                if not mime_type:
+                    mime_type = "image/png"
+                with open(image_path, "rb") as img_f:
+                    b64_data = base64.b64encode(img_f.read()).decode("utf-8")
+
+                encoded_key = urllib.parse.quote(clean_key)
+                for m_name in ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]:
+                    try:
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={encoded_key}"
+                        body = {
+                            "contents": [{
+                                "parts": [
+                                    {"text": image_prompt},
+                                    {"inline_data": {"mime_type": mime_type, "data": b64_data}}
+                                ]
+                            }],
+                            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3}
+                        }
+                        req = urllib.request.Request(
+                            url,
+                            data=json.dumps(body).encode("utf-8"),
+                            headers={"Content-Type": "application/json"}
+                        )
+                        with urllib.request.urlopen(req, timeout=25) as resp:
+                            res_data = json.loads(resp.read().decode())
+                            candidate_text = res_data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text")
+                            if candidate_text:
+                                structured_data = self._clean_and_parse_json(candidate_text)
+                                pkg = self._build_learning_package(structured_data, filename)
+                                raw_text_summary = self._package_to_summary_text(pkg)
+                                return raw_text_summary, pkg, "vlm-gemini-vision-rest"
+                    except Exception as rest_e:
+                        print(f"[VLMEngine] Image REST fallback with {m_name} failed: {rest_e}")
+            except Exception as outer_e:
+                print(f"[VLMEngine] Image REST prep error: {outer_e}")
 
         # Fallback khi chưa có key: Dùng heuristic fallback
         raw_text = f"[Tài liệu ảnh: {filename}] Hãy cấu hình API Key để kích hoạt Vision Transformer phân tích trực tiếp từ ảnh chụp."
@@ -241,9 +286,12 @@ class VLMEngine:
         self, 
         pdf_path: str, 
         filename: str, 
-        active_key: Optional[str]
+        active_key: Optional[str],
+        custom_prompt: Optional[str] = None
     ) -> Tuple[str, LearningPackage, str]:
-        """Xử lý PDF bằng PyMuPDF kết hợp Vision/Text Decoder."""
+        """Xử lý PDF bằng PyMuPDF hoặc pypdf kết hợp Vision/Text Decoder."""
+        clean_key = active_key.strip('\'"').strip() if active_key else ""
+        user_instruction = f"\nCHỈ THỊ ĐẶC BIỆT CỦA NGƯỜI DÙNG: {custom_prompt}\n" if custom_prompt else ""
         extracted_text_pages = []
         page_images = []
         try:
@@ -260,19 +308,63 @@ class VLMEngine:
                     img = Image.open(io.BytesIO(pix.tobytes("png")))
                     page_images.append(img)
         except Exception as e:
-            print(f"[VLMEngine] PDF reading error: {e}")
+            print(f"[VLMEngine] PyMuPDF unavailable or skipped ({e}), using pypdf/Gemini PDF decoder")
             from ..parsers.pdf_parser import PDFParser
             raw_text = PDFParser().parse(pdf_path)
-            pkg = self.process_text(raw_text, filename, active_key)
+
+            # Nếu PDF dạng scan (rất ít text) và có API key -> gửi thẳng PDF inline_data lên Gemini REST
+            if clean_key and len((raw_text or "").strip()) < 30 and os.path.getsize(pdf_path) <= 8 * 1024 * 1024:
+                try:
+                    import base64
+                    import urllib.request
+                    import urllib.parse
+
+                    with open(pdf_path, "rb") as pdf_f:
+                        b64_pdf = base64.b64encode(pdf_f.read()).decode("utf-8")
+                    pdf_prompt = (
+                        f"{VLM_SYSTEM_PROMPT}\n{user_instruction}\n"
+                        f"Hãy đọc toàn bộ tài liệu PDF '{filename}' và xuất ra đúng JSON Schema quy định."
+                    )
+                    encoded_key = urllib.parse.quote(clean_key)
+                    for m_name in ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]:
+                        try:
+                            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={encoded_key}"
+                            body = {
+                                "contents": [{
+                                    "parts": [
+                                        {"text": pdf_prompt},
+                                        {"inline_data": {"mime_type": "application/pdf", "data": b64_pdf}}
+                                    ]
+                                }],
+                                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3}
+                            }
+                            req = urllib.request.Request(
+                                url,
+                                data=json.dumps(body).encode("utf-8"),
+                                headers={"Content-Type": "application/json"}
+                            )
+                            with urllib.request.urlopen(req, timeout=30) as resp:
+                                res_data = json.loads(resp.read().decode())
+                                candidate_text = res_data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text")
+                                if candidate_text:
+                                    structured_data = self._clean_and_parse_json(candidate_text)
+                                    pkg = self._build_learning_package(structured_data, filename)
+                                    return (raw_text or "").strip() or self._package_to_summary_text(pkg), pkg, "vlm-gemini-pdf-rest"
+                        except Exception as rest_e:
+                            print(f"[VLMEngine] PDF REST fallback with {m_name} failed: {rest_e}")
+                except Exception as pdf_rest_e:
+                    print(f"[VLMEngine] PDF inline_data prep error: {pdf_rest_e}")
+
+            pkg = self.process_text(raw_text, filename, clean_key, custom_prompt)
             return raw_text, pkg, "vlm-pdf-text"
 
         full_raw_text = "\n\n".join(extracted_text_pages)
 
         # Nếu có Gemini Key và có hình ảnh trang PDF
-        if active_key and page_images:
+        if clean_key and page_images:
             try:
                 import google.generativeai as genai
-                genai.configure(api_key=active_key)
+                genai.configure(api_key=clean_key)
                 model = self._create_gemini_model(
                     genai,
                     generation_config={"response_mime_type": "application/json"}
@@ -280,7 +372,7 @@ class VLMEngine:
                 
                 # Gửi cả Vision Token (ảnh trang 1) và Text Context vào Decoder
                 prompt_content = [
-                    VLM_SYSTEM_PROMPT,
+                    f"{VLM_SYSTEM_PROMPT}\n{user_instruction}",
                     f"Tài liệu PDF: {filename}.\nĐoạn trích văn bản trích xuất:\n{full_raw_text[:10000]}\n"
                     f"Hãy phân tích và xuất theo JSON schema.",
                     page_images[0]
@@ -293,7 +385,7 @@ class VLMEngine:
                 print(f"[VLMEngine] Gemini Multimodal PDF failed: {e}")
 
         # Nếu không có key hoặc lỗi, dùng Text Disentangler
-        pkg = self.process_text(full_raw_text, filename, active_key)
+        pkg = self.process_text(full_raw_text, filename, clean_key, custom_prompt)
         return full_raw_text, pkg, "vlm-pdf-disentangler"
 
     def _heuristic_vlm_disentangler(self, raw_text: str, filename: str) -> LearningPackage:
