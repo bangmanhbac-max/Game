@@ -6,6 +6,9 @@ from ..core.config import settings
 connect_args = {}
 if settings.DATABASE_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
+elif "psycopg" in settings.DATABASE_URL and "-pooler" in settings.DATABASE_URL:
+    # Disable server-side prepared statements when connecting via Neon/PgBouncer transaction pooler
+    connect_args = {"prepare_threshold": None}
 
 engine = create_engine(
     settings.DATABASE_URL,

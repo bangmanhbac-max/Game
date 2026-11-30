@@ -4,16 +4,20 @@ import bcrypt
 import jwt
 from .config import settings
 
+def _to_bcrypt_bytes(password: str) -> bytes:
+    """Bcrypt 5.0+ raises ValueError above 72 bytes; truncate consistently."""
+    return (password or "").encode("utf-8")[:72]
+
 def get_password_hash(password: str) -> str:
     """Mã hóa mật khẩu sử dụng thuật toán bcrypt"""
     salt = bcrypt.gensalt()
-    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
+    hashed = bcrypt.hashpw(_to_bcrypt_bytes(password), salt)
     return hashed.decode("utf-8")
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Kiểm tra mật khẩu nhập vào khớp với hash bcrypt"""
     try:
-        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+        return bcrypt.checkpw(_to_bcrypt_bytes(plain_password), hashed_password.encode("utf-8"))
     except Exception:
         return False
 

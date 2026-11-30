@@ -12,8 +12,13 @@ def _normalize_database_url(raw_url: str) -> str:
         url = url[5:].strip()
     url = url.strip("'\"")
     if url.startswith("postgres://"):
-        url = "postgresql://" + url[len("postgres://"):]
-    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql+psycopg2://"):
+        url = "postgresql+psycopg://" + url[len("postgresql+psycopg2://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+
+    if url.startswith("postgresql+psycopg://"):
         parsed = urlsplit(url)
         filtered_query = [
             (k, v)
